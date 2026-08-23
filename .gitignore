@@ -1,0 +1,6 @@
+lisp-rpc-gen
+output/
+*.fasl
+.DS_Store
+/.agent-shell/
+.antigravitycli
