@@ -1,12 +1,28 @@
 #+TITLE: Lisp-RPC (Common Lisp Implementation)
 
-The Common Lisp implementation of ~lisp-rpc~.
+Common Lisp implementation of the [[https://lisp-rpc.ccqpein.me][Lisp-RPC]] protocol.
+
+* Specification & Related Projects
+
+- *Specification*: Official [[https://lisp-rpc.ccqpein.me][Lisp-RPC Specification]].
+- *Rust Implementation*: [[https://github.com/ccqpein/lisp-rpc][lisp-rpc]] (core Rust workspace).
+- *Documentation*: [[https://github.com/ccqpein/lisp-rpc-doc][lisp-rpc-doc]].
+- *JSON Converter*: [[https://github.com/ccqpein/lisp-rpc-json-convertor][lisp-rpc-json-convertor]].
 
 * Install
 
-If you use ~quicklisp~, you can clone this repository into ~~/quicklisp/local-projects~ and load the system in your Lisp environment.
+Clone this repository into your Quicklisp local projects directory:
 
-Then run ~./make.sh~ (requires ~sbcl~) to build the executable binary ~lisp-rpc-gen~ for spec generation mode.
+#+begin_src shell
+  cd ~/quicklisp/local-projects
+  git clone https://github.com/ccqpein/lisp-rpc.cl.git
+#+end_src
+
+To build the standalone generator executable ~lisp-rpc-gen~:
+
+#+begin_src shell
+  ./make.sh
+#+end_src
 
 * Usage
 
@@ -24,41 +40,34 @@ Check this [[file:examples/raw-data.lisp][example]] for more details.
 
 ** Spec Mode & Code Generation
 
-Just like the Rust version, Lisp code can be generated directly from a spec file. Given a spec like [[file:examples/spec-demo.lisp][spec-demo.lisp]], run:
+Generate typed Lisp packages directly from schema files:
 
 #+begin_src shell
   ./lisp-rpc-gen gen examples/spec-demo.lisp
 #+end_src
 
-This generates the ~demo~ package code.
+This generates the ~demo~ ASDF system and library code.
 
 ** RPC Server
 
 The Common Lisp RPC server runs on *Woo* (an asynchronous, high-performance HTTP server built on libev).
 
-After generating the code from [[file:examples/spec-demo.lisp][spec-demo.lisp]], there will be an output folder containing a system named demo.
-
 *** Server Example:
 
-Let's make a ~server.lisp~ file, like
-
 #+begin_src lisp
-  (load "./output/demo.asd") ;; read the demo asd
-  
-  (ql:quickload '("lisp-rpc" "demo")) ;; load them
+  (load "./output/demo.asd")
+  (ql:quickload '("lisp-rpc" "demo"))
 
   (use-package :lisp-rpc-server)
   (use-package :demo)
 
   ;; 1. Initialize server
-  (defparameter *server* (make-rpc-server))
+  (defparameter *server* (make-rpc-server :port 5432))
 
   ;; 2. Register handler (validated against rpc-endpoint-p)
   (register-rpc-handler *server*
                         'demo:get-book
                         (lambda (req)
-                          ;; req is automatically deserialized into a
-                          ;; #S(DEMO:GET-BOOK ...) struct
                           (demo:make-book-info
                            :title (demo:get-book-title req)
                            :id "12345")))
@@ -67,13 +76,7 @@ Let's make a ~server.lisp~ file, like
   (start-server *server*)
 #+end_src
 
-Then run it with ~sbcl~
-
-#+begin_src shell 
-  sbcl --load ./server.lisp
-#+end_src
-
-Then test it with:
+Test with ~curl~:
 
 #+begin_src shell
   curl -X POST http://localhost:5432 \
@@ -81,68 +84,87 @@ Then test it with:
        -d '(GET-BOOK :TITLE "Land of Lisp" :VERSION "1.0" :LANG (:LANG "en" :ENCODING 1))'
 #+end_src
 
-* APIs
+* API Reference
 
-** [[file:util.lisp][util.lisp]]
+** Package ~lisp-rpc-util~ ([[file:util.lisp][util.lisp]])
 
-| Symbol                           | Description                                                      |
-|----------------------------------+------------------------------------------------------------------|
-| ~lisp-rpc-util:to-lisp-rpc-data~   | Converts Lisp values/structs to Lisp-RPC string format           |
-| ~lisp-rpc-util:from-lisp-rpc-data~ | Deserializes Lisp-RPC string data into primitive or CLOS objects |
-| ~lisp-rpc-util:rpc-endpoint-p~     | Predicate check returning T for registered RPC endpoint structs  |
-| ~lisp-rpc-util:rpc-response-type~  | Returns expected response type symbol for an RPC request struct  |
+Core utility functions for serialization, deserialization, and RPC contract verification.
 
-** [[file:raw-data.lisp][raw-data.lisp]]
+| Function / Method  | Signature             | Description                                                                                   |
+|--------------------+-----------------------+-----------------------------------------------------------------------------------------------|
+| ~to-lisp-rpc-data~   | ~(object &rest args)~ | Generic function converting Lisp values, lists, and structs to Lisp-RPC S-expression strings. |
+| ~from-lisp-rpc-data~ | ~(data &rest args)~     | Deserializes a Lisp-RPC string or form into primitive types, plists, or instantiated structs. |
+| ~rpc-endpoint-p~     | ~(req)~                 | Generic predicate returning ~T~ if ~req~ is a registered top-level RPC endpoint struct.           |
+| ~rpc-response-type~  | ~(req)~                 | Generic function returning the expected return type symbol for an RPC request struct.         |
 
-| Symbol                               | Description                                            |
-|--------------------------------------+--------------------------------------------------------|
-| ~lisp-rpc-raw-data:raw-data~           | Structure representing raw RPC data (~name~, ~kv~)         |
-| ~lisp-rpc-raw-data:make-raw-data~      | Constructor for ~raw-data~ struct                        |
-| ~lisp-rpc-raw-data:raw-data-p~         | Predicate to check if an object is a ~raw-data~ struct   |
-| ~lisp-rpc-raw-data:raw-data-name~      | Accessor for ~raw-data~ name symbol                      |
-| ~lisp-rpc-raw-data:raw-data-kv~        | Accessor for ~raw-data~ key-value payload                |
-| ~lisp-rpc-raw-data:raw-data-map~       | Structure representing raw map data                    |
-| ~lisp-rpc-raw-data:make-raw-data-map~  | Constructor for ~raw-data-map~ struct                    |
-| ~lisp-rpc-raw-data:raw-data-map-p~     | Predicate for ~raw-data-map~ struct                      |
-| ~lisp-rpc-raw-data:raw-data-map-kv~    | Accessor for map key-value list                        |
-| ~lisp-rpc-raw-data:raw-data-list~      | Structure representing raw list data                   |
-| ~lisp-rpc-raw-data:make-raw-data-list~ | Constructor for ~raw-data-list~ struct                   |
-| ~lisp-rpc-raw-data:raw-data-list-p~    | Predicate for ~raw-data-list~ struct                     |
-| ~lisp-rpc-raw-data:raw-data-list-l~    | Accessor for raw list elements                         |
-| ~lisp-rpc-raw-data:data-get~           | Retrieves value for a given key from a raw data or map |
-| ~lisp-rpc-raw-data:get-name~           | Returns the name of a ~raw-data~ object                  |
-| ~lisp-rpc-raw-data:type-of-raw-data~   | Classifies Lisp data into ~:raw~, ~:map~, ~:list~, or ~:data~  |
-| ~lisp-rpc-raw-data:parse-data~         | Parses raw S-expression string into AST objects        |
-| ~lisp-rpc-raw-data:to-string~          | Converts AST objects back to Lisp-RPC formatted string |
+** Package ~lisp-rpc-raw-data~ ([[file:raw-data.lisp][raw-data.lisp]])
 
-** [[file:generator.lisp][generator.lisp]]
+Dynamic AST data structures and parsers for Plain Mode S-expressions.
 
-| Symbol                              | Description                                                |
-|-------------------------------------+------------------------------------------------------------|
-| ~lisp-rpc-generator:def-msg~          | Generates ~defstruct~ and ~to-lisp-rpc-data~ for message data  |
-| ~lisp-rpc-generator:def-rpc~          | Generates struct and contract methods for RPC endpoints    |
-| ~lisp-rpc-generator:def-rpc-package~  | Emits package definition headers (~defpackage~ / ~in-package~) |
-| ~lisp-rpc-generator:generate-asd~     | Generates ASDF system definition content                   |
-| ~lisp-rpc-generator:generate-project~ | Generates full Lisp project (~.asd~ and ~lib.lisp~) from spec  |
+*** Structures
 
-** [[file:rpc-server.lisp][rpc-server.lisp]]
+| Structure     | Slots    | Constructor        | Predicate       | Description                                    |
+|---------------+----------+--------------------+-----------------+------------------------------------------------|
+| ~raw-data~      | ~name~, ~kv~ | ~make-raw-data~    | ~raw-data-p~      | Named S-expression struct ~(name :key val ...)~. |
+| ~raw-data-map~  | ~kv~       | ~make-raw-data-map~  | ~raw-data-map-p~  | Anonymous map struct ~'(:key val ...)~.          |
+| ~raw-data-list~ | ~l~        | ~make-raw-data-list~ | ~raw-data-list-p~ | Quoted sequence struct ~'(elem ...)~.            |
 
-| Symbol                                    | Description                                                |
-|-------------------------------------------+------------------------------------------------------------|
-| ~lisp-rpc-server:rpc-server~                | Structure representing Woo-backed RPC server               |
-| ~lisp-rpc-server:make-rpc-server~           | Constructor for ~rpc-server~ struct                          |
-| ~lisp-rpc-server:rpc-server-p~              | Predicate for ~rpc-server~ struct                            |
-| ~lisp-rpc-server:rpc-server-address~        | Accessor for server bind address IP                      |
-| ~lisp-rpc-server:rpc-server-port~           | Accessor for server port number                            |
-| ~lisp-rpc-server:rpc-server-handlers~       | Accessor for registered handlers hash-table                |
-| ~lisp-rpc-server:rpc-server-handler-object~ | Accessor for global handler object                         |
-| ~lisp-rpc-server:register-rpc-handler~      | Registers and validates a handler function for an endpoint |
-| ~lisp-rpc-server:start-server~              | Starts the Woo HTTP server                                 |
-| ~lisp-rpc-server:stop-server~               | Stops the server worker thread                             |
-| ~lisp-rpc-server:handle-rpc~                | Generic function for CLOS method handler dispatch          |
+*** Accessors and Functions
 
-** [[file:cli.lisp][cli.lisp]]
+| Function / Method   | Signature    | Description                                                             |
+|---------------------+--------------+-------------------------------------------------------------------------|
+| ~data-get~            | ~(object key)~ | Retrieves the value corresponding to ~key~ from ~raw-data~ or ~raw-data-map~. |
+| ~get-name~            | ~(d)~          | Returns the symbol name of a ~raw-data~ struct.                           |
+| ~raw-data-name~       | ~(struct)~     | Slot accessor for the ~name~ of a ~raw-data~ struct.                        |
+| ~raw-data-kv~         | ~(struct)~     | Slot accessor for the ~kv~ map of a ~raw-data~ struct.                      |
+| ~raw-data-map-kv~     | ~(struct)~     | Slot accessor for the plist ~kv~ of a ~raw-data-map~ struct.                |
+| ~raw-data-list-l~     | ~(struct)~     | Slot accessor for the element list of a ~raw-data-list~ struct.           |
+| ~to-string~           | ~(object)~     | Converts AST objects back into a formatted Lisp-RPC string.             |
+| ~type-of-raw-data~    | ~(form)~       | Classifies parsed Lisp data into ~:raw~, ~:map~, ~:list~, or ~:data~.           |
+| ~parse-data~          | ~(string)~     | Parses a raw S-expression string into AST objects.                      |
+| ~parse-raw-data~      | ~(form)~       | Transforms a pre-read Lisp form into AST objects.                       |
+| ~parse-raw-map-data~  | ~(form)~       | Transforms a map form into a ~raw-data-map~ struct.                       |
+| ~parse-raw-list-data~ | ~(form)~       | Transforms a list form into a ~raw-data-list~ struct.                     |
 
-| Symbol               | Description                                |
-|----------------------+--------------------------------------------|
-| ~lisp-rpc-cli:main~  | Entry point for the ~lisp-rpc-gen~ CLI tool|
+** Package ~lisp-rpc-generator~ ([[file:generator.lisp][generator.lisp]])
+
+Code generator functions for compiling schema files into Common Lisp code and ASDF systems.
+
+| Function | Signature | Description |
+|----------+-----------+-------------|
+| ~def-msg~ | ~(msg-expression &optional stream)~ | Generates ~defstruct~ and ~to-lisp-rpc-data~ methods from a ~def-msg~ form. |
+| ~def-rpc~ | ~(rpc-expression &optional stream)~ | Generates struct, serialization, and contract methods from a ~def-rpc~ form. |
+| ~def-rpc-package~ | ~(pkg-expression &optional exports stream)~ | Emits ~defpackage~ and ~in-package~ headers for the generated package. |
+| ~generate-asd~ | ~(package-name &optional stream)~ | Generates an ASDF system definition file (~.asd~) for the package. |
+| ~generate-project~ | ~(spec-file-path output-dir-path)~ | Compiles a full specification file into ~.asd~ and ~lib.lisp~ files. |
+
+** Package ~lisp-rpc-server~ ([[file:rpc-server.lisp][rpc-server.lisp]])
+
+Asynchronous HTTP RPC server engine built on Woo.
+
+*** Structures
+
+| Structure  | Slots                                                  | Constructor     | Predicate    | Description                              |
+|------------+--------------------------------------------------------+-----------------+--------------+------------------------------------------|
+| ~rpc-server~ | ~address~, ~port~, ~handlers~, ~handler-object~, ~worker-thread~ | ~make-rpc-server~ | ~rpc-server-p~ | Woo-backed HTTP RPC server state holder. |
+
+*** Server Functions
+
+| Function / Method         | Signature                    | Description                                                            |
+|---------------------------+------------------------------+------------------------------------------------------------------------|
+| ~rpc-server-address~        | ~(server)~                     | Accessor for the server listening IP address (default ~"127.0.0.1"~).    |
+| ~rpc-server-port~           | ~(server)~                     | Accessor for the server listening port (default ~5432~).                 |
+| ~rpc-server-handlers~       | ~(server)~                     | Accessor for the hash table of registered endpoint handlers.           |
+| ~rpc-server-handler-object~ | ~(server)~                     | Accessor for the optional CLOS handler object.                         |
+| ~register-rpc-handler~      | ~(server rpc-name handler-fn)~ | Registers and validates a handler function for an RPC endpoint symbol. |
+| ~start-server~              | ~(server &key (async t))~      | Starts the Woo HTTP server (in a background thread by default).        |
+| ~stop-server~               | ~(server)~                     | Terminates the background worker thread of a running server.           |
+| ~handle-rpc~                | ~(handler req)~                | Generic function for CLOS method handler dispatch.                     |
+
+** Package ~lisp-rpc-cli~ ([[file:cli.lisp][cli.lisp]])
+
+CLI entry point for the ~lisp-rpc-gen~ binary.
+
+| Function | Signature | Description                                                             |
+|----------+-----------+-------------------------------------------------------------------------|
+| ~main~     | ~()~        | Entry point for the Clingon-based ~lisp-rpc-gen~ command-line executable. |
