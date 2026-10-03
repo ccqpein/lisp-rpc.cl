@@ -76,7 +76,7 @@
              (setf exports (append exports (collect-struct-symbols name req-args))))))))
     (delete-duplicates exports)))
 
-(defun generate-project (spec-file-path output-dir-path)
+(defun generate-project (spec-file-path output-dir-path &key (with-server nil))
   "Read spec file and generate a Lisp project directory containing .asd and lib.lisp."
   (ensure-directories-exist (uiop:ensure-directory-pathname output-dir-path))
   (let* ((raw-forms (uiop:read-file-forms spec-file-path))
@@ -102,7 +102,7 @@
             (cond
               ((string-equal head-name "def-rpc-package") (def-rpc-package form exports out))
               ((string-equal head-name "def-msg") (def-msg form out))
-              ((string-equal head-name "def-rpc") (def-rpc form out))
+              ((string-equal head-name "def-rpc") (def-rpc form out with-server))
               (t (error "Unknown spec form: ~S" form)))))))
     
     (values asd-path lib-path)))
@@ -201,7 +201,7 @@ Return the function and the name of the type"
                              collect `(list (quote ,(intern (symbol-name k) pkg))
                                             (to-lisp-rpc-data (,(intern (format nil "~a-~a" name k) pkg) ,x)))))))))
 
-(defun def-rpc (rpc-expression &optional stream)
+(defun def-rpc (rpc-expression &optional stream (with-server nil))
   (unless (and (consp rpc-expression) (string-equal (symbol-name (first rpc-expression)) "def-rpc"))
     (error "first element of rpc-expression has to be def-rpc"))
   (let* ((name (second rpc-expression))
@@ -220,5 +220,6 @@ Return the function and the name of the type"
          (req (intern "REQ" pkg)))
     (format stream "~a~%~%" (prin1-to-string (def-msg-struct name req-args stream doc)))
     (format stream "~a~%~%" (prin1-to-string (def-msg-to-lisp-rpc-data name keys stream)))
-    (format stream "~a~%~%" (prin1-to-string `(defmethod rpc-endpoint-p ((,req ,name)) t)))
-    (format stream "~a~%~%" (prin1-to-string `(defmethod rpc-response-type ((,req ,name)) ',resp-type)))))
+    (when with-server
+      (format stream "~a~%~%" (prin1-to-string `(defmethod rpc-endpoint-p ((,req ,name)) t)))
+      (format stream "~a~%~%" (prin1-to-string `(defmethod rpc-response-type ((,req ,name)) ',resp-type))))))

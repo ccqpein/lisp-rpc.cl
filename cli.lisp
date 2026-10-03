@@ -18,19 +18,26 @@
     :short-name #\o
     :long-name "output"
     :initial-value "./output/"
-    :key :output)))
+    :key :output)
+   (clingon:make-option
+    :flag
+    :description "Impl the struct and rpc methods for rpc server"
+    :short-name #\w
+    :long-name "with-server"
+    :key :with-server)))
 
 (defun gen-cmd-handler (cmd)
   (let ((spec-file (or (clingon:getopt cmd :spec)
                        (first (clingon:command-arguments cmd))))
-        (output-dir (clingon:getopt cmd :output)))
+        (output-dir (clingon:getopt cmd :output))
+        (with-server (clingon:getopt cmd :with-server)))
     (if (or (null spec-file) (string= spec-file ""))
         (progn
           (format *error-output* "Error: Missing required specification file argument <SPEC-FILE>.~%~%")
           (clingon:print-usage-and-exit cmd t))
         (handler-case
             (multiple-value-bind (asd-path lib-path)
-                (lisp-rpc-generator:generate-project spec-file output-dir)
+                (lisp-rpc-generator:generate-project spec-file output-dir :with-server with-server)
               (format t "Successfully generated Lisp RPC project!~%")
               (format t "  ASD file: ~A~%" asd-path)
               (format t "  Lib file: ~A~%" lib-path))
