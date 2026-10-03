@@ -62,10 +62,14 @@
                          (symbol-name (first form)))))
         (cond
           ((string-equal head-name "def-msg")
-           (setf exports (append exports (collect-struct-symbols (second form) (cddr form)))))
+           (let* ((name (second form))
+                  (has-doc (stringp (third form)))
+                  (body (if has-doc (cdddr form) (cddr form))))
+             (setf exports (append exports (collect-struct-symbols name body)))))
           ((string-equal head-name "def-rpc")
            (let* ((name (second form))
-                  (req-raw (third form))
+                  (has-doc (stringp (third form)))
+                  (req-raw (if has-doc (fourth form) (third form)))
                   (req-args (if (and (consp req-raw) (eq (first req-raw) 'quote))
                                 (eval req-raw)
                                 req-raw)))
@@ -152,15 +156,20 @@ Return the function and the name of the type"
 (defun def-msg (msg-expression &optional stream)
   (unless (and (consp msg-expression) (string-equal (symbol-name (first msg-expression)) "def-msg"))
     (error "first element of msg-expression has to be def-msg"))
-  (format stream "~a~%~%" (prin1-to-string (def-msg-struct (second msg-expression) (cddr msg-expression) stream)))
-  (format stream "~a~%~%" (prin1-to-string (def-msg-to-lisp-rpc-data
-                                               (second msg-expression)
-                                               (loop for (k a) on (cddr msg-expression) by #'cddr
-                                                     collect k)))))
+  (let* ((name (second msg-expression))
+         (has-doc (stringp (third msg-expression)))
+         (doc (when has-doc (third msg-expression)))
+         (args (if has-doc (cdddr msg-expression) (cddr msg-expression))))
+    (format stream "~a~%~%" (prin1-to-string (def-msg-struct name args stream doc)))
+    (format stream "~a~%~%" (prin1-to-string (def-msg-to-lisp-rpc-data
+                                                 name
+                                                 (loop for (k a) on args by #'cddr
+                                                       collect k))))))
 
-(defun def-msg-struct (name args &optional stream)
+(defun def-msg-struct (name args &optional stream doc)
   (let ((pkg (symbol-package name)))
     `(defstruct ,name
+       ,@(when doc (list doc))
        ,@(loop for (k tt) on args by #'cddr
                collect (let ((tt (if (and (consp tt) (eq (first tt) 'quote))
                                      (eval tt)
@@ -197,8 +206,10 @@ Return the function and the name of the type"
     (error "first element of rpc-expression has to be def-rpc"))
   (let* ((name (second rpc-expression))
          (pkg (symbol-package name))
-         (req-raw (third rpc-expression))
-         (resp-raw (fourth rpc-expression))
+         (has-doc (stringp (third rpc-expression)))
+         (doc (when has-doc (third rpc-expression)))
+         (req-raw (if has-doc (fourth rpc-expression) (third rpc-expression)))
+         (resp-raw (if has-doc (fifth rpc-expression) (fourth rpc-expression)))
          (req-args (if (and (consp req-raw) (eq (first req-raw) 'quote))
                        (eval req-raw)
                        req-raw))
@@ -207,7 +218,7 @@ Return the function and the name of the type"
                         resp-raw))
          (keys (loop for (k a) on req-args by #'cddr collect k))
          (req (intern "REQ" pkg)))
-    (format stream "~a~%~%" (prin1-to-string (def-msg-struct name req-args stream)))
+    (format stream "~a~%~%" (prin1-to-string (def-msg-struct name req-args stream doc)))
     (format stream "~a~%~%" (prin1-to-string (def-msg-to-lisp-rpc-data name keys stream)))
     (format stream "~a~%~%" (prin1-to-string `(defmethod rpc-endpoint-p ((,req ,name)) t)))
     (format stream "~a~%~%" (prin1-to-string `(defmethod rpc-response-type ((,req ,name)) ',resp-type)))))
